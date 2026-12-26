@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>多表格 CSV 批量合并去重清洗器（纯本地隐私安全）· QuickDev Lab</title>
+  <style>
+    :root { --bg:#0b0f17; --card:#131a26; --border:#243047; --text:#e6edf7; --muted:#93a4be; --accent:#38bdf8; --ok:#22c55e; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); padding:28px 18px 64px; }
+    .wrap { max-width:920px; margin:0 auto; }
+    a { color:var(--accent); text-decoration:none; }
+    h1 { font-size:26px; margin:12px 0 8px; }
+    .sub { color:var(--muted); font-size:14px; margin-bottom:20px; }
+    .panel { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:20px; margin-bottom:18px; }
+    .drop { border:2px dashed #334563; border-radius:12px; padding:28px; text-align:center; cursor:pointer; background:rgba(56,189,248,0.04); }
+    .drop:hover { border-color:var(--accent); }
+    .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-top:14px; }
+    label { font-size:13px; color:var(--muted); display:flex; align-items:center; gap:6px; }
+    input[type="text"], select { background:#0b111c; border:1px solid var(--border); color:var(--text); padding:7px 10px; border-radius:8px; font-size:13px; }
+    button { background:linear-gradient(135deg,#38bdf8,#2563eb); color:#fff; border:none; padding:9px 16px; border-radius:8px; font-weight:600; cursor:pointer; font-size:13px; }
+    button.sec { background:#1e293b; border:1px solid var(--border); }
+    .stats { display:flex; gap:18px; flex-wrap:wrap; font-size:13px; color:#93c5fd; margin:12px 0; }
+    table { width:100%; border-collapse:collapse; font-size:12px; margin-top:10px; }
+    th, td { border:1px solid var(--border); padding:6px 8px; text-align:left; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    th { background:#0f172a; color:var(--accent); }
+    .table-wrap { overflow-x:auto; max-height:360px; overflow-y:auto; }
+    .upsell { background:rgba(34,197,94,0.08); border:1px solid rgba(34,197,94,0.3); border-radius:12px; padding:16px; margin-top:16px; font-size:13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <a href="index.html">← 返回 QuickDev Lab 首页</a>
+    <h1>多表格 CSV 批量合并去重清洗器</h1>
+    <p class="sub">100% 浏览器本地内存计算，文件绝不上传任何服务器。支持一键拖拽多个 CSV 文件，自动对齐表头、去除空行、按指定列去重并导出 UTF-8 (带 BOM，Excel 打开不乱码)。</p>
+
+    <div class="panel">
+      <div class="drop" id="dropZone">
+        <strong>点击选择或拖拽多个 .csv 文件到这里</strong>
+        <div style="color:var(--muted);font-size:12px;margin-top:6px;">支持 UTF-8 / GBK 常见编码 · 多文件自动纵向合并</div>
+        <input type="file" id="fileInput" multiple accept=".csv,.txt" style="display:none" />
+      </div>
+
+      <div class="row">
+        <label>去重依据列：<select id="dedupeCol"><option value="__ALL__">整行完全相同才去重</option></select></label>
+        <label><input type="checkbox" id="trimCells" checked /> 自动去除前后空格</label>
+        <label><input type="checkbox" id="dropEmpty" checked /> 移除空白行</label>
+        <label>关键词过滤：<input type="text" id="filterKw" placeholder="可选，仅保留包含该词的行" /></label>
+      </div>
+      <div class="row">
+        <button id="runBtn">开始合并清洗</button>
+        <button id="dlBtn" class="sec" disabled>导出清洗后 CSV（Excel 不乱码）</button>
+        <button id="sampleBtn" class="sec">加载示例数据体验</button>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div class="table-wrap" id="preview"></div>
+    </div>
+
+    <div class="upsell">
+      <strong>需要更复杂的 Excel (.xlsx) 多 Sheet 合并、公式保留、PDF 提取或定制 Windows 一键双击版？</strong><br />
+      本基础网页版永久免费开放。如需按你的业务表格定制 Python / EXE 批量工具（支持 GB 级大文件、自动按日期分表、邮件自动发送），欢迎直接发样例到 <a href="mailto:lcy030127@gmail.com">lcy030127@gmail.com</a> 或前往 <a href="index.html#pay">赞赏 / 定制页（¥49 起）</a>。
+    </div>
+  </div>
+
+  <script>
+    let rawFiles = [];
+    let mergedHeaders = [];
+    let cleanedRows = [];
+
+    function parseCSV(text) {
+      const rows = [];
+      let row = [], cell = '', inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i], next = text[i + 1];
+        if (inQuotes) {
+          if (ch === '"' && next === '"') { cell += '"'; i++; }
+          else if (ch === '"') inQuotes = false;
+          else cell += ch;
+        } else {
+          if (ch === '"') inQuotes = true;
+          else if (ch === ',') { row.push(cell); cell = ''; }
+          else if (ch === '\r' && next === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; i++; }
+          else if (ch === '\n' || ch === '\r') { row.push(cell); rows.push(row); row = []; cell = ''; }
+          else cell += ch;
+        }
+      }
+      if (cell.length > 0 || row.length > 0) { row.push(cell); rows.push(row); }
+      return rows;
+    }
+
+    async function readSmart(file) {
+      const buf = await file.arrayBuffer();
+      let txt = new TextDecoder('utf-8').decode(buf);
+      if ((txt.match(/\uFFFD/g) || []).length > 3) {
+        try { txt = new TextDecoder('gb18030').decode(buf); } catch (_) {}
+      }
+      return txt.replace(/^\uFEFF/, '');
+    }
+
+    async function loadFiles(fileList) {
+      rawFiles = [];
+      for (const f of fileList) {
+        const txt = await readSmart(f);
+        const rows = parseCSV(txt);
+        if (rows.length > 0) rawFiles.push({ name: f.name, headers: rows[0], rows: rows.slice(1) });
+      }
+      refreshHeaders();
+      runClean();
+    }
+
+    function refreshHeaders() {
+      const set = new Set();
+      rawFiles.forEach(f => f.headers.forEach(h => set.add(h.trim())));
+      mergedHeaders = Array.from(set).filter(Boolean);
+      const sel = document.getElementById('dedupeCol');
+      sel.innerHTML = '<option value="__ALL__">整行完全相同才去重</option>';
+      mergedHeaders.forEach(h => {
+        const o = document.createElement('option');
+        o.value = h; o.textContent = h;
+        sel.appendChild(o);
+      });
+    }
+
+    function runClean() {
+      if (!rawFiles.length) return;
+      const trim = document.getElementById('trimCells').checked;
+      const dropEmpty = document.getElementById('dropEmpty').checked;
+      const dedupeCol = document.getElementById('dedupeCol').value;
+      const kw = document.getElementById('filterKw').value.trim().toLowerCase();
+
+      let totalIn = 0;
+      const seen = new Set();
+      cleanedRows = [];
+
+      for (const f of rawFiles) {
+        const map = {};
+        f.headers.forEach((h, idx) => map[h.trim()] = idx);
+        for (const r of f.rows) {
+          totalIn++;
+          const aligned = mergedHeaders.map(h => {
+            const v = map[h] !== undefined && r[map[h]] !== undefined ? r[map[h]] : '';
+            return trim ? v.trim() : v;
+          });
+          if (dropEmpty && aligned.every(c => c === '')) continue;
+          if (kw && !aligned.some(c => c.toLowerCase().includes(kw))) continue;
+          const key = dedupeCol === '__ALL__'
+            ? aligned.join('\u0001')
+            : aligned[mergedHeaders.indexOf(dedupeCol)];
+          if (seen.has(key)) continue;
+          seen.add(key);
+          cleanedRows.push(aligned);
+        }
+      }
+
+      document.getElementById('stats').innerHTML =
+        `<span>已加载文件：<b>${rawFiles.length}</b></span>` +
+        `<span>原始总行数：<b>${totalIn}</b></span>` +
+        `<span>清洗去重后：<b>${cleanedRows.length}</b></span>` +
+        `<span>移除重复/空行：<b>${totalIn - cleanedRows.length}</b></span>`;
+      document.getElementById('dlBtn').disabled = cleanedRows.length === 0;
+
+      const maxShow = Math.min(cleanedRows.length, 50);
+      let html = '<table><thead><tr>' + mergedHeaders.map(h => `<th>${escapeHtml(h)}</th>`).join('') + '</tr></thead><tbody>';
+      for (let i = 0; i < maxShow; i++) {
+        html += '<tr>' + cleanedRows[i].map(c => `<td>${escapeHtml(c)}</td>`).join('') + '</tr>';
+      }
+      html += '</tbody></table>';
+      if (cleanedRows.length > maxShow) html += `<div style="color:var(--muted);font-size:12px;margin-top:8px;">仅预览前 ${maxShow} 行，点击导出可下载全部 ${cleanedRows.length} 行。</div>`;
+      document.getElementById('preview').innerHTML = html;
+    }
+
+    function escapeHtml(s) { return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+    function toCSVCell(s) { const v = String(s ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+
+    document.getElementById('dlBtn').onclick = () => {
+      const lines = [mergedHeaders.map(toCSVCell).join(',')];
+      cleanedRows.forEach(r => lines.push(r.map(toCSVCell).join(',')));
+      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'cleaned_merged_' + Date.now() + '.csv';
+      a.click();
+    };
+
+    document.getElementById('runBtn').onclick = runClean;
+    document.getElementById('sampleBtn').onclick = () => {
+      rawFiles = [
+        { name: '表1.csv', headers: ['订单号','客户','金额','状态'], rows: [['A001','张三','99','已支付'],['A002','李四','129','待确认'],['','','','']] },
+        { name: '表2.csv', headers: ['订单号','客户','金额','备注'], rows: [['A001','张三','99','重复单'],['A003','王五','59','加急']] }
+      ];
+      refreshHeaders();
+      document.getElementById('dedupeCol').value = '订单号';
+      runClean();
+    };
+
+    const dz = document.getElementById('dropZone'), fi = document.getElementById('fileInput');
+    dz.onclick = () => fi.click();
+    fi.onchange = e => loadFiles(e.target.files);
+    dz.ondragover = e => { e.preventDefault(); dz.style.borderColor = '#38bdf8'; };
+    dz.ondragleave = () => { dz.style.borderColor = '#334563'; };
+    dz.ondrop = e => { e.preventDefault(); dz.style.borderColor = '#334563'; loadFiles(e.dataTransfer.files); };
+  </script>
+</body>
+</html>
