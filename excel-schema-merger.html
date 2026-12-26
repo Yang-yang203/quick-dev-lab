@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>多部门 Excel 表头预检与防错位合并工具（纯本地）· QuickDev Lab</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --bg:#0b0f17; --card:#131a26; --panel:#0f1623; --border:#243047;
+      --text:#e6edf7; --muted:#93a4be; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --err:#f43f5e;
+    }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); padding:28px 18px 72px; line-height:1.6; }
+    .wrap { max-width:1040px; margin:0 auto; }
+    a { color:var(--accent); text-decoration:none; }
+    .top { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px; }
+    .pill { font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(34,197,94,.14); color:#4ade80; border:1px solid rgba(34,197,94,.3); }
+    h1 { font-size:26px; margin-bottom:6px; }
+    .sub { color:var(--muted); font-size:14px; margin-bottom:20px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:20px; margin-bottom:18px; }
+    .drop { border:2px dashed #334563; border-radius:12px; padding:28px; text-align:center; cursor:pointer; background:rgba(56,189,248,.04); transition:border-color .15s; }
+    .drop:hover { border-color:var(--accent); }
+    .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:14px; }
+    button { background:linear-gradient(135deg,#38bdf8,#2563eb); color:#fff; border:none; padding:9px 16px; border-radius:8px; font-weight:600; cursor:pointer; font-size:13px; }
+    button.sec { background:#1e293b; border:1px solid var(--border); }
+    button.ok { background:linear-gradient(135deg,#22c55e,#16a34a); }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    label { font-size:13px; color:var(--muted); display:inline-flex; align-items:center; gap:6px; }
+    select, input[type="text"] { background:#0b111c; border:1px solid var(--border); color:var(--text); padding:6px 10px; border-radius:7px; font-size:12px; }
+    h2 { font-size:16px; margin-bottom:12px; display:flex; align-items:center; gap:8px; }
+    .tag { display:inline-block; font-size:11px; padding:2px 8px; border-radius:6px; margin:2px 4px 2px 0; }
+    .tag-ok { background:rgba(34,197,94,.16); color:#4ade80; }
+    .tag-warn { background:rgba(245,158,11,.16); color:#fcd34d; }
+    .tag-err { background:rgba(244,63,94,.16); color:#fda4af; }
+    table { width:100%; border-collapse:collapse; font-size:12px; }
+    th, td { border:1px solid var(--border); padding:7px 9px; text-align:left; vertical-align:top; }
+    th { background:#0f172a; color:var(--accent); position:sticky; top:0; }
+    .twrap { overflow:auto; max-height:360px; margin-top:10px; }
+    .map-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:10px; margin-top:10px; }
+    .map-item { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:10px 12px; font-size:12px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+    .upsell { background:linear-gradient(135deg,rgba(56,189,248,.09),rgba(34,197,94,.08)); border:1px solid rgba(56,189,248,.3); border-radius:14px; padding:18px; margin-top:20px; font-size:13px; }
+    .stats { display:flex; gap:18px; flex-wrap:wrap; font-size:13px; color:#93c5fd; margin-bottom:10px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <a href="index.html">← 返回 QuickDev Lab 首页</a>
+      <span class="pill">● 100% 浏览器本地计算 · 财务/业务表格绝不上传服务器</span>
+    </div>
+    <h1>多部门 Excel 表头预检 & 防错位合并工具</h1>
+    <p class="sub">
+      专治“几十个部门月报表列顺序乱掉、偷偷加了备注列、列名多了空格或叫法不统一”导致的合并错位。支持直接拖入多个 <code>.xlsx / .xls / .csv</code>，合并前自动出<strong>表头差异审计报告</strong>，再按列名精准对齐导出新 Excel。
+    </p>
+
+    <div class="card">
+      <div class="drop" id="dropZone">
+        <strong>点击选择或拖入多个 Excel / CSV 文件（支持一次选 50+ 个）</strong>
+        <div style="color:var(--muted);font-size:12px;margin-top:6px;">支持 .xlsx / .xls / .csv · 默认读取每个文件的第 1 个工作表，自动清洗表头首尾空格与换行符</div>
+        <input type="file" id="fileInput" multiple accept=".xlsx,.xls,.csv" style="display:none" />
+      </div>
+      <div class="row">
+        <button id="sampleBtn" class="sec">一键加载 3 份错位模拟部门月报体验</button>
+        <label><input type="checkbox" id="addSourceCol" checked /> 合并后增加「来源文件」列（方便溯源）</label>
+        <label><input type="checkbox" id="dropEmptyRows" checked /> 自动跳过全空行</label>
+        <label>基准表头：
+          <select id="baseFileSel"><option value="__UNION__">全部列的并集（不丢任何列）</option></select>
+        </label>
+      </div>
+    </div>
+
+    <div class="card" id="auditCard" style="display:none">
+      <h2>① 合并前列名预检报告（Schema Diff）</h2>
+      <div class="stats" id="auditStats"></div>
+      <div class="twrap" id="auditTable"></div>
+      <div id="aliasBox" style="margin-top:16px; display:none;">
+        <div style="font-size:13px;font-weight:600;color:#fcd34d;margin-bottom:6px;">检测到非标准列名，可一键映射到标准列名（避免同一字段裂成两列）：</div>
+        <div class="map-grid" id="aliasGrid"></div>
+      </div>
+      <div class="row">
+        <button id="mergeBtn" class="ok">确认对齐规则并执行合并</button>
+        <button id="exportXlsxBtn" disabled>导出对齐后的 Excel (.xlsx)</button>
+        <button id="exportCsvBtn" class="sec" disabled>导出 UTF-8 CSV</button>
+      </div>
+    </div>
+
+    <div class="card" id="resultCard" style="display:none">
+      <h2>② 合并结果预览（按列名精准对齐，绝不按列号盲拼）</h2>
+      <div class="stats" id="mergeStats"></div>
+      <div class="twrap" id="resultTable"></div>
+    </div>
+
+    <div class="upsell">
+      <strong>需要更复杂的企业级规则？</strong><br />
+      本工具永久免费使用。如果你的真实业务涉及 <strong>多级合并单元格表头、多 Sheet 汇总、保留原表格公式/样式、上百 MB 超大文件、或需要打包给非技术同事双击运行的 Windows .exe</strong>，欢迎把脱敏样例发到 <a href="mailto:lcy030127@gmail.com">lcy030127@gmail.com</a>（30 分钟内给方案）。<br />
+      如果这个免费工具今天帮你省了半小时加班，也欢迎去 <a href="index.html#pay"><strong>赞赏支持页（微信 / 支付宝）</strong></a> 请喝杯咖啡 ☕。
+    </div>
+  </div>
+
+  <script>
+    let filesData = []; // [{name, rawHeaders, normHeaders, rows}]
+    let aliasMap = {};  // extraCol -> targetCol
+    let finalHeaders = [];
+    let finalRows = [];
+
+    function cleanHeader(h) {
+      return String(h ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    async function handleFiles(fileList) {
+      if (typeof XLSX === 'undefined') {
+        alert('SheetJS 库仍在加载中，请稍等 2 秒再试或刷新页面。');
+        return;
+      }
+      filesData = [];
+      aliasMap = {};
+      for (const f of fileList) {
+        const buf = await f.arrayBuffer();
+        const wb = XLSX.read(buf, { type: 'array' });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+        if (!matrix.length) continue;
+        // Find first non-empty row as header
+        let headerIdx = matrix.findIndex(r => r.some(c => String(c).trim() !== ''));
+        if (headerIdx < 0) continue;
+        const rawHeaders = matrix[headerIdx].map(c => String(c ?? ''));
+        const normHeaders = rawHeaders.map(cleanHeader);
+        const rows = matrix.slice(headerIdx + 1);
+        filesData.push({ name: f.name, rawHeaders, normHeaders, rows });
+      }
+      if (!filesData.length) return;
+      populateBaseSelector();
+      renderAudit();
+    }
+
+    function populateBaseSelector() {
+      const sel = document.getElementById('baseFileSel');
+      sel.innerHTML = '<option value="__UNION__">全部列的并集（不丢任何列）</option>';
+      filesData.forEach((f, idx) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx);
+        opt.textContent = `以「${f.name}」为标准表头`;
+        sel.appendChild(opt);
+      });
+      if (filesData.length > 0) sel.value = '0';
+    }
+
+    function getBaseColumns() {
+      const val = document.getElementById('baseFileSel').value;
+      if (val === '__UNION__') {
+        const set = new Set();
+        filesData.forEach(f => f.normHeaders.filter(Boolean).forEach(h => set.add(h)));
+        return Array.from(set);
+      }
+      const f = filesData[Number(val)] || filesData[0];
+      return f.normHeaders.filter(Boolean);
+    }
+
+    function renderAudit() {
+      document.getElementById('auditCard').style.display = 'block';
+      document.getElementById('resultCard').style.display = 'none';
+      const baseCols = getBaseColumns();
+      const baseSet = new Set(baseCols);
+      const extraColsSet = new Set();
+      let mismatchCount = 0;
+
+      let rowsHtml = '';
+      filesData.forEach(f => {
+        const fCols = f.normHeaders.filter(Boolean);
+        const fSet = new Set(fCols);
+        const missing = baseCols.filter(c => !fSet.has(c));
+        const extra = fCols.filter(c => !baseSet.has(c));
+        const orderChanged = missing.length === 0 && extra.length === 0 && fCols.join('|') !== baseCols.join('|');
+        const dirtySpaces = f.rawHeaders.some((rh, i) => rh !== f.normHeaders[i] && f.normHeaders[i] !== '');
+        extra.forEach(e => extraColsSet.add(e));
+
+        let status = '';
+        if (!missing.length && !extra.length && !orderChanged) {
+          status = '<span class="tag tag-ok">表头完全一致</span>';
+        } else {
+          mismatchCount++;
+          if (orderChanged) status += '<span class="tag tag-warn">列顺序不同（将自动对齐）</span>';
+          if (missing.length) status += `<span class="tag tag-err">缺 ${missing.length} 列</span>`;
+          if (extra.length) status += `<span class="tag tag-warn">多 ${extra.length} 列</span>`;
+        }
+        if (dirtySpaces) status += '<span class="tag tag-warn">已自动清表头空格</span>';
+
+        rowsHtml += `<tr>
+          <td><strong>${escapeHtml(f.name)}</strong><div style="color:var(--muted);font-size:11px;">${f.rows.length} 行数据</div></td>
+          <td>${status}</td>
+          <td>${missing.length ? missing.map(c => `<span class="tag tag-err">${escapeHtml(c)}</span>`).join('') : '<span style="color:var(--muted)">无</span>'}</td>
+          <td>${extra.length ? extra.map(c => `<span class="tag tag-warn">${escapeHtml(c)}</span>`).join('') : '<span style="color:var(--muted)">无</span>'}</td>
+        </tr>`;
+      });
+
+      document.getElementById('auditStats').innerHTML =
+        `<span>文件数：<b>${filesData.length}</b></span>` +
+        `<span>标准列数：<b>${baseCols.length}</b></span>` +
+        `<span>存在表头差异的文件：<b>${mismatchCount}</b></span>`;
+
+      document.getElementById('auditTable').innerHTML = `<table>
+        <thead><tr><th>文件名</th><th>预检状态</th><th>缺失的标准列</th><th>多出 / 异名列</th></tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>`;
+
+      const extras = Array.from(extraColsSet);
+      const aliasBox = document.getElementById('aliasBox');
+      if (extras.length) {
+        aliasBox.style.display = 'block';
+        const grid = document.getElementById('aliasGrid');
+        grid.innerHTML = '';
+        extras.forEach(ex => {
+          const div = document.createElement('div');
+          div.className = 'map-item';
+          const opts = [`<option value="__KEEP__">保留为独立新列「${escapeHtml(ex)}」</option>`, `<option value="__DROP__">忽略丢弃此列</option>`]
+            .concat(baseCols.map(bc => `<option value="${escapeHtml(bc)}" ${aliasMap[ex]===bc?'selected':''}>合并到标准列 → ${escapeHtml(bc)}</option>`));
+          div.innerHTML = `<span>异名列：<b>${escapeHtml(ex)}</b></span><select data-ex="${escapeHtml(ex)}">${opts.join('')}</select>`;
+          div.querySelector('select').onchange = e => { aliasMap[ex] = e.target.value; };
+          grid.appendChild(div);
+        });
+      } else {
+        aliasBox.style.display = 'none';
+      }
+      runMerge();
+    }
+
+    function runMerge() {
+      const baseCols = getBaseColumns();
+      const addSource = document.getElementById('addSourceCol').checked;
+      const dropEmpty = document.getElementById('dropEmptyRows').checked;
+
+      // Build final header list
+      const headerList = [...baseCols];
+      filesData.forEach(f => {
+        f.normHeaders.filter(Boolean).forEach(h => {
+          if (headerList.includes(h)) return;
+          const mapped = aliasMap[h];
+          if (mapped === '__DROP__') return;
+          if (mapped && mapped !== '__KEEP__') return;
+          headerList.push(h);
+        });
+      });
+
+      finalHeaders = addSource ? ['来源文件', ...headerList] : [...headerList];
+      finalRows = [];
+
+      for (const f of filesData) {
+        const colIdxByFinalName = {};
+        f.normHeaders.forEach((h, i) => {
+          if (!h) return;
+          let target = h;
+          if (!baseCols.includes(h)) {
+            const m = aliasMap[h];
+            if (m === '__DROP__') return;
+            if (m && m !== '__KEEP__') target = m;
+          }
+          if (colIdxByFinalName[target] === undefined) colIdxByFinalName[target] = i;
+        });
+
+        for (const r of f.rows) {
+          const vals = headerList.map(col => {
+            const idx = colIdxByFinalName[col];
+            return idx !== undefined && r[idx] !== undefined ? r[idx] : '';
+          });
+          if (dropEmpty && vals.every(v => String(v).trim() === '')) continue;
+          finalRows.push(addSource ? [f.name, ...vals] : vals);
+        }
+      }
+
+      document.getElementById('resultCard').style.display = 'block';
+      document.getElementById('mergeStats').innerHTML =
+        `<span>合并总行数：<b>${finalRows.length}</b></span>` +
+        `<span>最终列数：<b>${finalHeaders.length}</b></span>` +
+        `<span style="color:#4ade80;">✓ 已按表头列名严格对齐</span>`;
+
+      const maxShow = Math.min(finalRows.length, 40);
+      let html = '<table><thead><tr>' + finalHeaders.map(h => `<th>${escapeHtml(h)}</th>`).join('') + '</tr></thead><tbody>';
+      for (let i = 0; i < maxShow; i++) {
+        html += '<tr>' + finalRows[i].map(c => `<td>${escapeHtml(c)}</td>`).join('') + '</tr>';
+      }
+      html += '</tbody></table>';
+      if (finalRows.length > maxShow) html += `<div style="color:var(--muted);font-size:12px;margin-top:8px;">仅预览前 ${maxShow} 行，导出将包含全部 ${finalRows.length} 行。</div>`;
+      document.getElementById('resultTable').innerHTML = html;
+
+      document.getElementById('exportXlsxBtn').disabled = finalRows.length === 0;
+      document.getElementById('exportCsvBtn').disabled = finalRows.length === 0;
+    }
+
+    document.getElementById('exportXlsxBtn').onclick = () => {
+      const aoa = [finalHeaders, ...finalRows];
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, '合并结果');
+      XLSX.writeFile(wb, 'aligned_merged_' + Date.now() + '.xlsx');
+    };
+
+    document.getElementById('exportCsvBtn').onclick = () => {
+      const esc = v => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+      const lines = [finalHeaders.map(esc).join(',')].concat(finalRows.map(r => r.map(esc).join(',')));
+      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'aligned_merged_' + Date.now() + '.csv';
+      a.click();
+    };
+
+    document.getElementById('sampleBtn').onclick = () => {
+      filesData = [
+        {
+          name: '华东区_12月报.xlsx',
+          rawHeaders: ['日期', '部门', '项目名称', '报销金额', '负责人'],
+          normHeaders: ['日期', '部门', '项目名称', '报销金额', '负责人'],
+          rows: [['2026-12-03', '华东销售', '客户拜访差旅', 3280, '张敏'], ['2026-12-11', '华东销售', '展会物料采购', 6400, '李强']]
+        },
+        {
+          name: '华南区_12月报_列顺序乱了.xlsx',
+          rawHeaders: ['负责人 ', ' 报销金额', '日期', '部门', '临时备注', '项目名称'],
+          normHeaders: ['负责人', '报销金额', '日期', '部门', '临时备注', '项目名称'],
+          rows: [['王芳', 4150, '2026-12-05', '华南运营', '含专票', '直播设备租赁'], ['陈浩', 1890, '2026-12-14', '华南运营', '', '市内交通补贴']]
+        },
+        {
+          name: '华北区_12月报_列名不一致.xlsx',
+          rawHeaders: ['日期', '部门', '总金额', '负责人'],
+          normHeaders: ['日期', '部门', '总金额', '负责人'],
+          rows: [['2026-12-08', '华北技术', 5200, '赵磊'], ['2026-12-19', '华北技术', 2100, '孙悦']]
+        }
+      ];
+      aliasMap = { '总金额': '报销金额' };
+      populateBaseSelector();
+      renderAudit();
+    };
+
+    document.getElementById('baseFileSel').onchange = renderAudit;
+    document.getElementById('mergeBtn').onclick = runMerge;
+    document.getElementById('addSourceCol').onchange = runMerge;
+    document.getElementById('dropEmptyRows').onchange = runMerge;
+
+    const dz = document.getElementById('dropZone'), fi = document.getElementById('fileInput');
+    dz.onclick = () => fi.click();
+    fi.onchange = e => handleFiles(e.target.files);
+    dz.ondragover = e => { e.preventDefault(); dz.style.borderColor = '#38bdf8'; };
+    dz.ondragleave = () => { dz.style.borderColor = '#334563'; };
+    dz.ondrop = e => { e.preventDefault(); dz.style.borderColor = '#334563'; handleFiles(e.dataTransfer.files); };
+  </script>
+</body>
+</html>

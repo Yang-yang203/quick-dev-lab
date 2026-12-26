@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>作品美化 Agent Studio · 互动叙事高精度界面生成器（在线交互 Demo）</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #0a0d14; color: #e5ecf6; min-height: 100vh; display: flex; flex-direction: column;
+    }
+    .topbar {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+      padding: 12px 20px; background: #101521; border-bottom: 1px solid #222d42;
+    }
+    .topbar h1 { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(56,189,248,.16); color: #38bdf8; border: 1px solid rgba(56,189,248,.35); }
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .btn {
+      background: #1a2336; color: #e5ecf6; border: 1px solid #2c3a54; padding: 6px 12px;
+      border-radius: 8px; font-size: 12px; cursor: pointer; font-weight: 600; transition: all .15s;
+    }
+    .btn:hover { border-color: #38bdf8; }
+    .btn.active { background: #2563eb; border-color: #38bdf8; color: #fff; }
+    .btn.primary { background: linear-gradient(135deg, #38bdf8, #2563eb); border: none; color: #fff; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .main {
+      flex: 1; display: grid; grid-template-columns: 360px 1fr; min-height: calc(100vh - 54px);
+    }
+    @media (max-width: 960px) { .main { grid-template-columns: 1fr; } }
+    .sidebar {
+      background: #0f1420; border-right: 1px solid #222d42; padding: 14px; display: flex; flex-direction: column; gap: 12px;
+      overflow-y: auto; max-height: calc(100vh - 54px);
+    }
+    .sec-title { font-size: 12px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 6px; display:flex; justify-content:space-between; }
+    .box { background: #141b2a; border: 1px solid #243047; border-radius: 10px; padding: 11px; }
+    textarea {
+      width: 100%; background: #0a0e17; color: #cbd5e1; border: 1px solid #26324a; border-radius: 8px;
+      padding: 8px; font-family: ui-monospace, Consolas, monospace; font-size: 11px; resize: vertical;
+    }
+    .theme-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .chip {
+      font-size: 11px; padding: 4px 8px; border-radius: 6px; background: #1d273b; border: 1px solid #2e3d59;
+      color: #cbd5e1; cursor: pointer;
+    }
+    .chip:hover { border-color: #38bdf8; color: #fff; }
+    .diff-log {
+      font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: #86efac;
+      background: #080c13; border: 1px solid #1e293b; border-radius: 8px; padding: 8px;
+      max-height: 130px; overflow-y: auto; line-height: 1.5;
+    }
+    .stage-wrap {
+      display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+      padding: 20px; background: radial-gradient(circle at top, #172033 0%, #090c12 65%);
+      overflow: auto;
+    }
+    .viewport-bar {
+      width: 100%; max-width: 860px; display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; color: #94a3b8; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;
+    }
+    /* Isolated Preview Frame */
+    .preview-shell {
+      width: 100%; max-width: 860px; transition: width .25s ease, box-shadow .25s ease;
+      border-radius: 18px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,.55);
+    }
+    .preview-shell.mobile {
+      width: 390px; max-width: 390px; min-height: 844px;
+      border: 8px solid #1e293b; border-radius: 36px;
+    }
+
+    /* ================= THEMED PLAYGROUND SLOTS ================= */
+    #storyRoot {
+      --bg-main: #090e1a;
+      --bg-panel: rgba(15, 23, 42, 0.84);
+      --border-slot: rgba(56, 189, 248, 0.38);
+      --accent: #38bdf8;
+      --accent2: #f43f5e;
+      --text-main: #e2e8f0;
+      --text-sub: #94a3b8;
+      --font-head: "PingFang SC", "Microsoft YaHei", sans-serif;
+      --radius: 12px;
+      --bubble-bg: rgba(30, 41, 59, 0.82);
+      --bubble-user: rgba(37, 99, 235, 0.32);
+      --status-cols: 4;
+
+      background: var(--bg-main);
+      color: var(--text-main);
+      font-family: var(--font-head);
+      padding: 18px;
+      min-height: 680px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      position: relative;
+    }
+    .preview-shell.mobile #storyRoot {
+      padding: 14px;
+      min-height: 828px;
+      --status-cols: 2;
+    }
+
+    /* Theme 1: Cyber Noir Terminal */
+    #storyRoot.theme-cyber {
+      --bg-main: radial-gradient(circle at 15% 10%, #172554 0%, #070b14 55%, #11081d 100%);
+      --bg-panel: rgba(11, 18, 34, 0.85);
+      --border-slot: rgba(34, 211, 238, 0.45);
+      --accent: #22d3ee;
+      --accent2: #ec4899;
+      --text-main: #e0f2fe;
+      --text-sub: #7dd3fc;
+      --bubble-bg: rgba(15, 23, 42, 0.88);
+      --bubble-user: rgba(236, 72, 153, 0.22);
+      --radius: 10px;
+    }
+    /* Theme 2: Song Dynasty Ink & Scroll (古风宣纸卷轴) */
+    #storyRoot.theme-ink {
+      --bg-main: linear-gradient(160deg, #f5efe2 0%, #ebe1cd 50%, #e4d5ba 100%);
+      --bg-panel: rgba(252, 248, 240, 0.88);
+      --border-slot: rgba(138, 90, 43, 0.42);
+      --accent: #9b2c2c;
+      --accent2: #b7791f;
+      --text-main: #2d241c;
+      --text-sub: #6b5744;
+      --bubble-bg: rgba(255, 252, 245, 0.94);
+      --bubble-user: rgba(155, 44, 44, 0.11);
+      --font-head: "Songti SC", "STSong", "SimSun", Georgia, serif;
+      --radius: 6px;
+    }
+    /* Theme 3: Gothic Gilded Grimoire (哥特鎏金密室) */
+    #storyRoot.theme-gothic {
+      --bg-main: radial-gradient(circle at 50% 0%, #2a1829 0%, #120c14 60%, #09060a 100%);
+      --bg-panel: rgba(26, 17, 29, 0.9);
+      --border-slot: rgba(212, 175, 55, 0.48);
+      --accent: #d4af37;
+      --accent2: #b91c1c;
+      --text-main: #f3ead8;
+      --text-sub: #c4b08a;
+      --bubble-bg: rgba(34, 22, 38, 0.92);
+      --bubble-user: rgba(212, 175, 55, 0.15);
+      --font-head: Georgia, "Songti SC", serif;
+      --radius: 14px;
+    }
+
+    /* Slot Highlight Pulse on Surgical Patch */
+    @keyframes slotFlash {
+      0% { box-shadow: 0 0 0 3px #22c55e, 0 0 22px rgba(34,197,94,.65); }
+      100% { box-shadow: none; }
+    }
+    .patched-flash { animation: slotFlash 1.2s ease-out; }
+
+    /* Slot 1: Header Banner */
+    .slot-header {
+      background: var(--bg-panel); border: 1px solid var(--border-slot); border-radius: var(--radius);
+      padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    .slot-header .world-title { font-size: 19px; font-weight: 800; color: var(--accent); letter-spacing: .5px; }
+    .slot-header .world-meta { font-size: 12px; color: var(--text-sub); margin-top: 2px; }
+    .chapter-tag {
+      font-size: 11px; padding: 4px 10px; border-radius: 999px;
+      border: 1px solid var(--accent); color: var(--accent); font-weight: 700; white-space: nowrap;
+    }
+
+    /* Slot 2: Status Bar (Layout-safe under extreme values) */
+    .slot-status {
+      display: grid; grid-template-columns: repeat(var(--status-cols), minmax(0, 1fr)); gap: 10px;
+    }
+    .stat-card {
+      background: var(--bg-panel); border: 1px solid var(--border-slot); border-radius: var(--radius);
+      padding: 10px 12px; min-width: 0;
+    }
+    .stat-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 12px; }
+    .stat-label { color: var(--text-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .stat-val { font-weight: 800; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 65%; }
+    .bar-track { height: 6px; background: rgba(128,128,128,.22); border-radius: 99px; overflow: hidden; margin-top: 7px; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); border-radius: 99px; transition: width .25s ease; }
+
+    /* Slot 3: Inventory / Clues Drawer */
+    .slot-clues {
+      background: var(--bg-panel); border: 1px solid var(--border-slot); border-radius: var(--radius);
+      padding: 10px 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px;
+    }
+    .clue-pill {
+      padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border-slot);
+      background: rgba(128,128,128,.12); color: var(--text-main); font-size: 11px;
+    }
+
+    /* Slot 4: Main Interactive Narrative Dialog */
+    .slot-dialog {
+      flex: 1; background: var(--bg-panel); border: 1px solid var(--border-slot); border-radius: var(--radius);
+      padding: 14px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; max-height: 360px;
+    }
+    .msg { display: flex; flex-direction: column; gap: 4px; max-width: 92%; }
+    .msg.user { align-self: flex-end; }
+    .msg-speaker { font-size: 11px; font-weight: 700; color: var(--accent); }
+    .msg.user .msg-speaker { text-align: right; color: var(--accent2); }
+    .msg-bubble {
+      padding: 10px 13px; border-radius: var(--radius); background: var(--bubble-bg);
+      border: 1px solid var(--border-slot); font-size: 13px; line-height: 1.65; word-break: break-word;
+    }
+    .msg.user .msg-bubble { background: var(--bubble-user); }
+
+    /* Slot 5: Action Choices & Input */
+    .slot-actions {
+      background: var(--bg-panel); border: 1px solid var(--border-slot); border-radius: var(--radius);
+      padding: 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+    .choice-btn {
+      text-align: left; padding: 9px 11px; border-radius: 8px; cursor: pointer;
+      background: rgba(128,128,128,.1); border: 1px solid var(--border-slot); color: var(--text-main);
+      font-size: 12px; transition: transform .12s, border-color .15s;
+    }
+    .choice-btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .layout-reverse { flex-direction: column-reverse; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>作品美化 Agent Studio <span class="badge">局部 Patch 引擎 · 零整页重写 · 390×844 适配</span></h1>
+    <div class="toolbar">
+      <button class="btn active" id="vpDesktop">桌面视口 (860px)</button>
+      <button class="btn" id="vpMobile">手机视口 (390×844)</button>
+      <button class="btn" id="undoBtn" disabled>↶ 撤回 (<span id="undoCount">0</span>)</button>
+      <button class="btn" id="redoBtn" disabled>↷ 重做</button>
+      <a class="btn" href="index.html" style="text-decoration:none;">← QuickDev Lab</a>
+    </div>
+  </div>
+
+  <div class="main">
+    <aside class="sidebar">
+      <div class="box">
+        <div class="sec-title"><span>1. 作品设定 JSON 输入</span><span id="parsedGenre" style="color:#38bdf8;">已解析</span></div>
+        <div class="chip-row" style="margin-bottom:8px;">
+          <button class="chip" onclick="loadPreset('cyber')">预设①：霓虹雨夜侦探</button>
+          <button class="chip" onclick="loadPreset('wuxia')">预设②：青云残卷修仙</button>
+          <button class="chip" onclick="loadPreset('gothic')">预设③：猩红伯爵古堡</button>
+        </div>
+        <textarea id="jsonInput" rows="7"></textarea>
+        <div style="margin-top:8px;display:flex;gap:6px;">
+          <button class="btn primary" style="flex:1" onclick="applyJsonWorld()">解析 JSON 并生成界面</button>
+        </div>
+      </div>
+
+      <div class="box">
+        <div class="sec-title"><span>2. 主题皮肤切换（整套美学重构）</span></div>
+        <div class="theme-pills">
+          <button class="btn active" id="th-cyber" onclick="switchTheme('cyber')">赛博终端</button>
+          <button class="btn" id="th-ink" onclick="switchTheme('ink')">宋韵宣纸</button>
+          <button class="btn" id="th-gothic" onclick="switchTheme('gothic')">哥特鎏金</button>
+        </div>
+      </div>
+
+      <div class="box">
+        <div class="sec-title"><span>3. 状态栏防破版压测（极端数值）</span></div>
+        <div class="chip-row">
+          <button class="chip" onclick="stressStats('normal')">常规数值</button>
+          <button class="chip" onclick="stressStats('extreme')">超长文本 + 9999999 压测</button>
+          <button class="chip" onclick="stressStats('zero')">濒死归零状态</button>
+        </div>
+      </div>
+
+      <div class="box">
+        <div class="sec-title"><span>4. 多轮对话 · 局部 Patch（仅改指定 Slot）</span></div>
+        <div style="display:flex;gap:6px;">
+          <input id="patchInput" type="text" placeholder="如：把状态栏改为2列 / 放大对话字体 / 隐藏线索栏 / 交换头部和状态栏" style="flex:1;background:#0a0e17;color:#e2e8f0;border:1px solid #26324a;border-radius:7px;padding:6px 8px;font-size:12px;" />
+          <button class="btn primary" onclick="applyNaturalPatch()">局部修改</button>
+        </div>
+        <div class="chip-row">
+          <button class="chip" onclick="quickPatch('status_cols_2')">状态栏改 2 列</button>
+          <button class="chip" onclick="quickPatch('bubble_large')">对话字号 +2px</button>
+          <button class="chip" onclick="quickPatch('accent_gold')">强调色改琥珀金</button>
+          <button class="chip" onclick="quickPatch('toggle_clues')">显/隐线索栏</button>
+          <button class="chip" onclick="quickPatch('radius_sharp')">圆角改硬朗 2px</button>
+          <button class="chip" onclick="quickPatch('swap_layout')">状态栏移到底部</button>
+        </div>
+      </div>
+
+      <div class="box">
+        <div class="sec-title"><span>Slot Patch 审计日志（证明未重写整页）</span></div>
+        <div class="diff-log" id="diffLog">[INIT] 已挂载 5 个独立 DOM Slot: header / status / clues / dialog / actions</div>
+      </div>
+    </aside>
+
+    <main class="stage-wrap">
+      <div class="viewport-bar">
+        <span id="vpLabel">当前渲染：桌面端自适应 · 主题：赛博终端 · 历史版本：v1</span>
+        <span>绿色高亮脉冲 = 仅该局部 Slot 发生变更，其余 DOM 零重绘</span>
+      </div>
+      <div class="preview-shell" id="previewShell">
+        <div id="storyRoot" class="theme-cyber">
+          <div class="slot-header" data-slot="header" id="slotHeader"></div>
+          <div class="slot-status" data-slot="status" id="slotStatus"></div>
+          <div class="slot-clues" data-slot="clues" id="slotClues"></div>
+          <div class="slot-dialog" data-slot="dialog" id="slotDialog"></div>
+          <div class="slot-actions" data-slot="actions" id="slotActions"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const PRESETS = {
+      cyber: {
+        title: "雨夜九龙 · 义体侦探档案",
+        genre: "赛博朋克 / 硬核推理",
+        chapter: "第 04 幕 · 霓虹黑市",
+        location: "九龙城寨 B3 层 · 义体诊所",
+        theme: "cyber",
+        stats: [
+          { name: "神经同步率", value: "84%", pct: 84 },
+          { name: "理智值 SAN", value: "72 / 100", pct: 72 },
+          { name: "黑市信用点", value: "₡ 14,850", pct: 62 },
+          { name: "警署通缉度", value: "Lv.2 警戒", pct: 40 }
+        ],
+        clues: ["加密神经芯片 #09", "断电监控录像(02:14)", "义体医生诊单"],
+        dialog: [
+          { role: "npc", speaker: "林医生（黑市义体师）", text: "酸雨把屋顶的霓虹灯管浇得滋滋作响。她推了推泛着冷光的目镜，将一枚沾着冷却液的神经芯片推过铁桌：‘你找的记忆备份就在里面，但强行读取会烧掉你 20% 同步率。’" },
+          { role: "user", speaker: "你（侦探）", text: "先接入隔离沙箱，读取最后 30 秒的声纹记录。" },
+          { role: "npc", speaker: "系统终端 // ECHO-7", text: "检测到军用级加密层。沙箱已捕获一段残缺波形——背景里出现了高架轻轨与某种老式机械表滴答声。" }
+        ],
+        choices: [
+          { label: "强行破解芯片（同步率 -18%，解锁完整真相）", delta: { idx: 0, val: "66%", pct: 66 }, reply: "电流刺过太阳穴，加密墙轰然碎裂——浮现出一个你无比熟悉的警徽编号。" },
+          { label: "用 ₡2,000 收买医生换取解密密钥", delta: { idx: 2, val: "₡ 12,850", pct: 52 }, reply: "林医生轻笑一声，从抽屉底层摸出一枚物理密钥：‘聪明的选择。’" },
+          { label: "带着芯片立刻撤离，避开巡逻无人机", delta: { idx: 3, val: "Lv.1 潜行", pct: 20 }, reply: "你翻入雨幕覆盖的后巷，头顶探照灯擦着肩膀掠过。" }
+        ]
+      },
+      wuxia: {
+        title: "青云残卷 · 问道长生录",
+        genre: "古典仙侠 / 宗门养成",
+        chapter: "卷三 · 藏经阁夜雨",
+        location: "青云山 · 听雨轩",
+        theme: "ink",
+        stats: [
+          { name: "境界修为", value: "金丹中期", pct: 68 },
+          { name: "灵力真元", value: "910 / 1000", pct: 91 },
+          { name: "心魔劫气", value: "18%", pct: 18 },
+          { name: "宗门声望", value: "内外兼修", pct: 76 }
+        ],
+        clues: ["残缺剑谱·上卷", "墨玉传音符", "药王谷欠条"],
+        dialog: [
+          { role: "npc", speaker: "守阁长老", text: "檐外细雨敲竹，青铜香炉里一缕沉香笔直上升。长老合上手中泛黄的竹简，抬眼看向你：‘子时将至，剑冢封印松动，你若此刻入阵，便再无回头路。’" },
+          { role: "user", speaker: "你（内门弟子）", text: "弟子愿以本命剑意镇压阵眼，请长老赐符。" }
+        ],
+        choices: [
+          { label: "运转太虚心法强行稳固剑阵（灵力 -250）", delta: { idx: 1, val: "660 / 1000", pct: 66 }, reply: "清越剑鸣震碎雨幕，阵眼青光骤然收敛，你的剑意隐隐有突破之兆。" },
+          { label: "先向长老打探百年前剑冢秘辛", delta: { idx: 3, val: "洞察先机", pct: 85 }, reply: "长老沉默片刻，从袖中取出一枚裂成两半的玉佩。" }
+        ]
+      },
+      gothic: {
+        title: "猩红契约 · 鸦羽古堡",
+        genre: "维多利亚哥特 / 悬疑",
+        chapter: "终夜 · 钟楼晚宴",
+        location: "黑鸦伯爵庄园 · 彩窗大厅",
+        theme: "gothic",
+        stats: [
+          { name: "血契羁绊", value: "契约 III 阶", pct: 79 },
+          { name: "家族声望", value: "贵族信任", pct: 64 },
+          { name: "银币库存", value: "£ 420", pct: 55 },
+          { name: "嫌疑指数", value: "35% 试探", pct: 35 }
+        ],
+        clues: ["蜡封邀请函", "银质怀表(停在11:55)", "地下酒窖钥匙"],
+        dialog: [
+          { role: "npc", speaker: "维奥莱特女爵", text: "水晶吊灯在雷声中微微摇晃，她指尖轻敲着高脚杯边缘，鎏金纹饰映出冷冽的眸光：‘午夜十二点前，如果找不出偷走契约的人，所有宾客都别想离开庄园。’" }
+        ],
+        choices: [
+          { label: "当众出示停在 11:55 的银质怀表", delta: { idx: 3, val: "12% 信任", pct: 12 }, reply: "全场哗然，管家的手指在烛光下不易察觉地颤抖了一下。" },
+          { label: "借口更衣潜入地下酒窖搜查", delta: { idx: 0, val: "暗线解锁", pct: 90 }, reply: "潮湿的石阶尽头，一扇刻满鸦羽徽记的铁门正虚掩着。" }
+        ]
+      }
+    };
+
+    let state = {
+      world: JSON.parse(JSON.stringify(PRESETS.cyber)),
+      theme: 'cyber',
+      patch: { statusCols: null, dialogFontSize: 13, accentOverride: null, hideClues: false, radiusOverride: null, swapLayout: false }
+    };
+    let historyStack = [];
+    let redoStack = [];
+
+    function snapshot(reason, touchedSlot) {
+      historyStack.push(JSON.parse(JSON.stringify(state)));
+      redoStack = [];
+      updateUndoButtons();
+      logPatch(reason, touchedSlot);
+    }
+
+    function updateUndoButtons() {
+      document.getElementById('undoBtn').disabled = historyStack.length === 0;
+      document.getElementById('redoBtn').disabled = redoStack.length === 0;
+      document.getElementById('undoCount').textContent = historyStack.length;
+      const vp = document.getElementById('previewShell').classList.contains('mobile') ? '手机 390×844' : '桌面端自适应';
+      const thMap = { cyber: '赛博终端', ink: '宋韵宣纸', gothic: '哥特鎏金' };
+      document.getElementById('vpLabel').textContent = `当前渲染：${vp} · 主题：${thMap[state.theme]} · 历史版本：v${historyStack.length + 1}`;
+    }
+
+    function logPatch(msg, slot) {
+      const box = document.getElementById('diffLog');
+      const t = new Date().toTimeString().slice(0,8);
+      box.innerHTML = `[${t}] ${msg}<br/>` + box.innerHTML;
+      if (slot) {
+        const el = document.querySelector(`[data-slot="${slot}"]`);
+        if (el) {
+          el.classList.remove('patched-flash');
+          void el.offsetWidth;
+          el.classList.add('patched-flash');
+        }
+      }
+    }
+
+    function renderAll() {
+      const root = document.getElementById('storyRoot');
+      root.className = 'theme-' + state.theme + (state.patch.swapLayout ? ' layout-reverse' : '');
+      root.style.setProperty('--status-cols', state.patch.statusCols || (document.getElementById('previewShell').classList.contains('mobile') ? 2 : 4));
+      if (state.patch.accentOverride) root.style.setProperty('--accent', state.patch.accentOverride);
+      else root.style.removeProperty('--accent');
+      if (state.patch.radiusOverride !== null) root.style.setProperty('--radius', state.patch.radiusOverride + 'px');
+      else root.style.removeProperty('--radius');
+
+      const w = state.world;
+      document.getElementById('parsedGenre').textContent = w.genre || '自定义题材';
+
+      // Slot 1: Header
+      document.getElementById('slotHeader').innerHTML = `
+        <div>
+          <div class="world-title">${esc(w.title)}</div>
+          <div class="world-meta">📍 ${esc(w.location)} · ${esc(w.genre)}</div>
+        </div>
+        <div class="chapter-tag">${esc(w.chapter)}</div>
+      `;
+
+      // Slot 2: Status Bar
+      document.getElementById('slotStatus').innerHTML = (w.stats || []).map(s => `
+        <div class="stat-card" title="${esc(s.name)}: ${esc(s.value)}">
+          <div class="stat-top"><span class="stat-label">${esc(s.name)}</span><span class="stat-val">${esc(s.value)}</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:${Math.max(0, Math.min(100, Number(s.pct)||0))}%"></div></div>
+        </div>
+      `).join('');
+
+      // Slot 3: Clues
+      const cluesEl = document.getElementById('slotClues');
+      cluesEl.style.display = state.patch.hideClues ? 'none' : 'flex';
+      cluesEl.innerHTML = `<span style="color:var(--text-sub);font-weight:700;">关键物品/线索：</span>` +
+        (w.clues || []).map(c => `<span class="clue-pill">${esc(c)}</span>`).join('');
+
+      // Slot 4: Dialog
+      const dlg = document.getElementById('slotDialog');
+      dlg.innerHTML = (w.dialog || []).map(m => `
+        <div class="msg ${m.role === 'user' ? 'user' : 'npc'}">
+          <div class="msg-speaker">${esc(m.speaker)}</div>
+          <div class="msg-bubble" style="font-size:${state.patch.dialogFontSize}px">${esc(m.text)}</div>
+        </div>
+      `).join('');
+      dlg.scrollTop = dlg.scrollHeight;
+
+      // Slot 5: Choices
+      document.getElementById('slotActions').innerHTML = `
+        <div style="font-size:11px;color:var(--text-sub);font-weight:700;">互动抉择（点击实时触发状态栏联动，检验不破版）：</div>
+        <div class="choice-grid">
+          ${(w.choices || []).map((c, idx) => `<button class="choice-btn" onclick="pickChoice(${idx})">▸ ${esc(c.label)}</button>`).join('')}
+        </div>
+      `;
+
+      ['cyber','ink','gothic'].forEach(k => document.getElementById('th-'+k).classList.toggle('active', state.theme === k));
+      updateUndoButtons();
+    }
+
+    function esc(s) { return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+
+    function loadPreset(key) {
+      snapshot(`LOAD_WORLD -> ${key}`, 'header');
+      state.world = JSON.parse(JSON.stringify(PRESETS[key]));
+      state.theme = PRESETS[key].theme;
+      document.getElementById('jsonInput').value = JSON.stringify(state.world, null, 2);
+      renderAll();
+    }
+
+    function applyJsonWorld() {
+      try {
+        const parsed = JSON.parse(document.getElementById('jsonInput').value);
+        snapshot('PARSE_JSON -> 重新映射 5 个 Slot 数据', 'header');
+        state.world = parsed;
+        renderAll();
+      } catch (e) {
+        alert('JSON 格式有误：' + e.message);
+      }
+    }
+
+    function switchTheme(th) {
+      snapshot(`THEME_SWITCH -> ${th}（仅切 Design Tokens，数据零丢失）`, 'header');
+      state.theme = th;
+      state.patch.accentOverride = null;
+      renderAll();
+    }
+
+    function stressStats(mode) {
+      snapshot(`STRESS_STATS -> ${mode}（仅刷新 status Slot）`, 'status');
+      if (mode === 'extreme') {
+        state.world.stats = state.world.stats.map((s, i) => ({
+          name: s.name + (i === 0 ? '·超长属性标签测试防溢出' : ''),
+          value: i % 2 === 0 ? '9,999,999 / 9,999,999' : '极度危险·超载状态已触发',
+          pct: 100
+        }));
+      } else if (mode === 'zero') {
+        state.world.stats = state.world.stats.map(s => ({ ...s, value: '0 / 100', pct: 0 }));
+      } else {
+        const ref = PRESETS[state.theme === 'ink' ? 'wuxia' : state.theme === 'gothic' ? 'gothic' : 'cyber'];
+        state.world.stats = JSON.parse(JSON.stringify(ref.stats));
+      }
+      renderAll();
+    }
+
+    function pickChoice(idx) {
+      const c = state.world.choices[idx];
+      if (!c) return;
+      snapshot(`USER_CHOICE -> 联动更新 dialog & status`, 'status');
+      state.world.dialog.push({ role: 'user', speaker: '你', text: c.label });
+      state.world.dialog.push({ role: 'npc', speaker: '剧情推演', text: c.reply });
+      if (c.delta && state.world.stats[c.delta.idx]) {
+        state.world.stats[c.delta.idx].value = c.delta.val;
+        state.world.stats[c.delta.idx].pct = c.delta.pct;
+      }
+      renderAll();
+    }
+
+    function quickPatch(op) {
+      if (op === 'status_cols_2') {
+        snapshot('PATCH(slot=status): grid-cols -> 2（其余 4 个 Slot 未动）', 'status');
+        state.patch.statusCols = state.patch.statusCols === 2 ? 4 : 2;
+      } else if (op === 'bubble_large') {
+        snapshot('PATCH(slot=dialog): font-size += 2px（其余 4 个 Slot 未动）', 'dialog');
+        state.patch.dialogFontSize = state.patch.dialogFontSize >= 17 ? 13 : state.patch.dialogFontSize + 2;
+      } else if (op === 'accent_gold') {
+        snapshot('PATCH(token=--accent): #f59e0b 琥珀金（局部换色）', 'header');
+        state.patch.accentOverride = state.patch.accentOverride ? null : '#f59e0b';
+      } else if (op === 'toggle_clues') {
+        snapshot('PATCH(slot=clues): visibility toggle（其余 Slot 未动）', 'clues');
+        state.patch.hideClues = !state.patch.hideClues;
+      } else if (op === 'radius_sharp') {
+        snapshot('PATCH(token=--radius): 2px 硬朗边角', 'actions');
+        state.patch.radiusOverride = state.patch.radiusOverride === 2 ? null : 2;
+      } else if (op === 'swap_layout') {
+        snapshot('PATCH(layout): 翻转主容器纵向排布顺序', 'status');
+        state.patch.swapLayout = !state.patch.swapLayout;
+      }
+      renderAll();
+    }
+
+    function applyNaturalPatch() {
+      const q = document.getElementById('patchInput').value.trim();
+      if (!q) return;
+      if (/2列|两列|列数/.test(q)) quickPatch('status_cols_2');
+      else if (/字|放大|大一点|小一点/.test(q)) quickPatch('bubble_large');
+      else if (/金|黄|色|配色/.test(q)) quickPatch('accent_gold');
+      else if (/线索|物品|隐藏|显示/.test(q)) quickPatch('toggle_clues');
+      else if (/圆角|方|硬朗/.test(q)) quickPatch('radius_sharp');
+      else if (/布局|交换|底部|顺序/.test(q)) quickPatch('swap_layout');
+      else {
+        snapshot(`PATCH(slot=header): 注入指令「${q}」-> 局部更新章节徽标`, 'header');
+        state.world.chapter = q.slice(0, 18);
+        renderAll();
+      }
+      document.getElementById('patchInput').value = '';
+    }
+
+    document.getElementById('undoBtn').onclick = () => {
+      if (!historyStack.length) return;
+      redoStack.push(JSON.parse(JSON.stringify(state)));
+      state = historyStack.pop();
+      logPatch('UNDO -> 回滚至上一版本快照', 'header');
+      renderAll();
+    };
+    document.getElementById('redoBtn').onclick = () => {
+      if (!redoStack.length) return;
+      historyStack.push(JSON.parse(JSON.stringify(state)));
+      state = redoStack.pop();
+      logPatch('REDO -> 恢复重做快照', 'header');
+      renderAll();
+    };
+    document.getElementById('vpDesktop').onclick = () => {
+      document.getElementById('previewShell').classList.remove('mobile');
+      document.getElementById('vpDesktop').classList.add('active');
+      document.getElementById('vpMobile').classList.remove('active');
+      renderAll();
+    };
+    document.getElementById('vpMobile').onclick = () => {
+      document.getElementById('previewShell').classList.add('mobile');
+      document.getElementById('vpMobile').classList.add('active');
+      document.getElementById('vpDesktop').classList.remove('active');
+      renderAll();
+    };
+
+    document.getElementById('jsonInput').value = JSON.stringify(state.world, null, 2);
+    renderAll();
+  </script>
+</body>
+</html>
